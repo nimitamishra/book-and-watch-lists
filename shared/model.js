@@ -19,7 +19,20 @@ export const STATUSES = {
     dropped: "Dropped",
     unsorted: "Not sorted yet",
   },
+  podcasts: {
+    reading: "Listening",
+    paused: "Left off",
+    want: "Want to try",
+    again: "Relisten next",
+    finished: "Listened",
+    dropped: "Dropped",
+    unsorted: "Not sorted yet",
+  },
 };
+
+export const OWNING = { own: "Own it", want: "Want to own" };
+
+export const TOPICS = ["romantasy", "romance", "dark academia", "strategy", "robotics", "spiritual", "software engineering", "self improvement"];
 
 export const WATCH_TYPES = ["K-drama", "Show", "Movie", "Anime", "Other"];
 
@@ -44,8 +57,31 @@ export function safeUrl(value) {
   }
 }
 
+const texts = (v, count, max) => [
+  ...new Map((Array.isArray(v) ? v : []).map((t) => text(t, max)).filter(Boolean).map((t) => [t.toLowerCase(), t])).values(),
+].slice(0, count);
+
+export const splitTags = (value) => texts(value.split(",").map((t) => t.toLowerCase()), 20, 40);
+
+function normalizeFavorite(r) {
+  return {
+    id: text(r.id, 80) || crypto.randomUUID(),
+    type: r.type === "actor" ? "actor" : "character",
+    name: text(r.name, 200) || "Unnamed",
+    from: text(r.from, 300), // the book or show a character is from
+    playedBy: text(r.playedBy, 200),
+    image: safeUrl(r.image),
+    why: text(r.why, 20000),
+    tags: texts(r.tags, 20, 40),
+    works: texts(r.works, 200, 300), // an actor's shows, used to match the watchlist
+    updatedAt: num(r.updatedAt) ?? 0,
+    deleted: r.deleted === true,
+  };
+}
+
 export function normalize(raw, kind) {
   const r = raw && typeof raw === "object" ? raw : {};
+  if (kind === "favorites") return normalizeFavorite(r);
   return {
     id: text(r.id, 80) || crypto.randomUUID(),
     title: text(r.title, 300) || "Untitled",
@@ -62,8 +98,10 @@ export function normalize(raw, kind) {
     seriesNo: num(r.seriesNo),
     seriesNote: text(r.seriesNote, 100),
     releaseDate: date(r.releaseDate),
+    topics: texts(r.topics, 20, 40).map((t) => t.toLowerCase()),
     rating: Math.min(5, num(r.rating) ?? 0),
     notes: text(r.notes, 20000),
+    own: kind === "books" && ["own", "want"].includes(r.own) ? r.own : "",
     links: (Array.isArray(r.links) ? r.links : [])
       .map((l) => ({ label: text(l?.label, 80), url: safeUrl(l?.url) }))
       .filter((l) => l.url)
@@ -154,4 +192,18 @@ export function bySeries(items) {
   for (const g of groups.values())
     g.items.sort((a, b) => (a.seriesNo ?? 999) - (b.seriesNo ?? 999) || a.title.localeCompare(b.title));
   return [...groups.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export const titleKey = (t) => t.toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N}]/gu, "");
+
+// Which titles on the lists a favorite shows up in.
+export function onLists(favorite, items) {
+  const names = new Set([favorite.from, ...favorite.works].filter(Boolean).map(titleKey));
+  return items.filter((i) => names.has(titleKey(i.title)));
+}
+
+export function tagCounts(items, key = "tags") {
+  const counts = new Map();
+  for (const i of items) for (const t of i[key]) counts.set(t, (counts.get(t) || 0) + 1);
+  return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
 }

@@ -54,7 +54,18 @@ async function searchFilms(q) {
     }));
 }
 
+async function searchPodcasts(q) {
+  const data = await json(`https://itunes.apple.com/search?${new URLSearchParams({ media: "podcast", limit: "6", term: q })}`);
+  return data.results.map((p) => ({
+    title: p.collectionName,
+    creator: p.artistName || "",
+    cover: p.artworkUrl600 || "",
+    links: p.collectionViewUrl ? [{ label: "Apple Podcasts", url: p.collectionViewUrl.split("?")[0] }] : [],
+  }));
+}
+
 export async function search(kind, q) {
+  if (kind === "podcasts") return searchPodcasts(q);
   if (kind === "books") return searchBooks(q);
   const results = await Promise.allSettled([searchShows(q), searchFilms(q)]);
   if (results.every((r) => r.status === "rejected")) throw results[0].reason;
@@ -66,4 +77,29 @@ export async function episodeCount(tvmazeId) {
   const eps = await json(`https://api.tvmaze.com/shows/${tvmazeId}/episodes`);
   const first = eps[0]?.season;
   return eps.filter((e) => e.season === first).length || null;
+}
+
+export async function searchActors(q) {
+  const data = await json(`https://api.tvmaze.com/search/people?${new URLSearchParams({ q })}`);
+  return data.slice(0, 6).map(({ person }) => ({
+    tvmaze: person.id, name: person.name, image: person.image?.medium || "",
+    detail: [person.country?.name, person.birthday?.slice(0, 4)].filter(Boolean).join(", "),
+  }));
+}
+
+export async function actorWorks(id) {
+  const credits = await json(`https://api.tvmaze.com/people/${id}/castcredits?embed=show`);
+  return credits.map((c) => c._embedded?.show?.name).filter(Boolean);
+}
+
+// Type a show, pick a character from its cast.
+export async function searchCharacters(q) {
+  const [hit] = await json(`https://api.tvmaze.com/search/shows?${new URLSearchParams({ q })}`);
+  if (!hit) return [];
+  const cast = await json(`https://api.tvmaze.com/shows/${hit.show.id}/cast`);
+  return cast.slice(0, 16).map(({ character, person }) => ({
+    name: character.name, playedBy: person.name, from: hit.show.name,
+    image: character.image?.medium || person.image?.medium || "",
+    detail: `${hit.show.name}, played by ${person.name}`,
+  }));
 }

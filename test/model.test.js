@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { bySeries, daysUntil, merge, normalize, safeUrl, serialize, parseFile, withProgress, withStatus } from "../shared/model.js";
+import { onLists, splitTags, tagCounts, bySeries, daysUntil, merge, normalize, safeUrl, serialize, parseFile, withProgress, withStatus } from "../shared/model.js";
 import { SERIES, toItems } from "../books/series.js";
 
 const book = (o) => normalize({ id: "a", title: "A", ...o }, "books");
@@ -49,4 +49,35 @@ test("sorting an imported title", () => {
   const seen = withStatus(u, "finished", "2026-12-27");
   assert.deepEqual([seen.status, seen.times, seen.finishedAt], ["finished", 1, ""]); // read, but no made-up date
   assert.equal(withStatus(u, "want").times, 0);
+});
+test("favorites keep their fields and drop unsafe photos", () => {
+  const f = normalize({ type: "actor", name: "Someone", why: "The voice", tags: ["Loyal", "loyal", ""], works: ["A"], image: "javascript:x" }, "favorites");
+  assert.deepEqual([f.type, f.why, f.tags, f.works, f.image], ["actor", "The voice", ["loyal"], ["A"], ""]);
+  assert.deepEqual(parseFile(serialize([f]), "favorites"), [f]);
+});
+test("traits are counted, most common first", () => {
+  assert.deepEqual(splitTags("Loyal, clever,, loyal "), ["loyal", "clever"]);
+  const favs = [["clever"], ["loyal", "clever"]].map((tags) => normalize({ name: "x", tags }, "favorites"));
+  assert.deepEqual(tagCounts(favs), [["clever", 2], ["loyal", 1]]);
+});
+test("favorites match titles despite punctuation", () => {
+  const f = normalize({ type: "actor", name: "x", works: ["Hometown Cha Cha Cha", "마이 데몬"] }, "favorites");
+  const lists = ["Hometown Cha-Cha-Cha", "마이 데몬", "Other"].map((title, i) => book({ id: String(i), title }));
+  assert.deepEqual(onLists(f, lists).map((i) => i.id), ["0", "1"]);
+});
+test("topics are saved and counted, and older entries without them still load", () => {
+  assert.deepEqual(book({}).topics, []);
+  const items = [book({ topics: ["Robotics"] }), book({ id: "b", topics: ["robotics", "spiritual"] })];
+  assert.deepEqual(tagCounts(items, "topics"), [["robotics", 2], ["spiritual", 1]]);
+});
+test("every suggestion loads cleanly", async () => {
+  const { IDEAS } = await import("../shared/ideas.js");
+  for (const [kind, list] of Object.entries(IDEAS)) for (const i of list) {
+    const n = normalize(i, kind);
+    assert.deepEqual([n.id, n.title, n.cover, n.topics, n.status], [i.id, i.title, i.cover, i.topics, "want"]);
+  }
+});
+test("owning is only kept for books, and only known values", () => {
+  assert.deepEqual(["own", "want", "maybe", undefined].map((own) => book({ own }).own), ["own", "want", "", ""]);
+  assert.equal(normalize({ title: "x", own: "own" }, "watch").own, "");
 });

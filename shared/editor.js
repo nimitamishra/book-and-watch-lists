@@ -1,10 +1,12 @@
 import { h, dialog, toast, cover } from "./ui.js";
-import { STATUSES, WATCH_TYPES, normalize, safeUrl, withStatus } from "./model.js";
+import { OWNING, STATUSES, TOPICS, WATCH_TYPES, normalize, safeUrl, splitTags, tagCounts, withStatus } from "./model.js";
 import { episodeCount, search } from "./lookup.js";
 
 export function openEditor(store, existing) {
   const kind = store.kind;
   const books = kind === "books";
+  const podcast = kind === "podcasts";
+  const watch = kind === "watch";
   const item = existing || normalize({ status: "want", type: "K-drama" }, kind);
   const val = (v) => (v === null || v === 0 ? "" : String(v));
   const input = (name, props = {}) => h("input", { name, value: val(item[name]), ...props });
@@ -15,13 +17,16 @@ export function openEditor(store, existing) {
   const linkRows = h("div", { class: "stack tight" });
   const addLink = (l = { label: "", url: "" }) => {
     const row = h("div", { class: "link-row" },
-      h("input", { "data-link": "label", value: l.label, placeholder: books ? "PDF" : "Watch here", "aria-label": "Link name" }),
+      h("input", { "data-link": "label", value: l.label, placeholder: books ? "PDF" : podcast ? "Spotify" : "Watch here", "aria-label": "Link name" }),
       h("input", { "data-link": "url", value: l.url, placeholder: "https://", inputmode: "url", autocapitalize: "none", "aria-label": "Link address" }),
       h("button", { type: "button", class: "quiet", "aria-label": "Remove link", onclick: () => row.remove() }, "Remove"));
     linkRows.append(row);
   };
   item.links.forEach(addLink);
   if (!item.links.length) addLink();
+
+  const topics = h("input", { name: "topics", value: item.topics.join(", "), autocapitalize: "none" });
+  const topicChoices = [...new Set([...tagCounts(store.items, "topics").map(([t]) => t), ...TOPICS])].slice(0, 12);
 
   const status = h("p", { class: "form-status", role: "status" });
   const seriesNames = [...new Set(store.items.map((i) => i.series).filter(Boolean))];
@@ -42,8 +47,8 @@ export function openEditor(store, existing) {
     // Take the newest copy so a sync that landed while this was open isn't lost.
     const base = store.items.find((i) => i.id === item.id) || item;
     const get = (n) => f[n]?.value ?? base[n];
-    const edited = { ...base, links };
-    for (const n of ["title", "creator", "year", "type", "cover", "at", "total", "season", "spot", "series", "seriesNo", "releaseDate", "rating", "notes", "startedAt", "finishedAt"]) edited[n] = get(n);
+    const edited = { ...base, links, topics: splitTags(topics.value) };
+    for (const n of ["title", "creator", "year", "type", "cover", "at", "total", "season", "spot", "series", "seriesNo", "own", "releaseDate", "rating", "notes", "startedAt", "finishedAt"]) edited[n] = get(n);
     const clean = normalize(edited, kind);
     let next = withStatus(clean, f.status.value);
     // Starting a reread clears the old place, but not one that was just typed in.
@@ -53,20 +58,27 @@ export function openEditor(store, existing) {
     store.put(next);
     d.close();
   } },
-    field("Title", input("title", { required: true }), "wide"),
-    field(books ? "Author" : "Network or director", input("creator")),
-    field("Year", input("year", number)),
-    !books && field("Type", h("select", { name: "type" }, WATCH_TYPES.map((t) => option(t, t, item.type)))),
+    field("Title", input("title", { required: true, value: existing ? item.title : "" }), "wide"),
+    field(books ? "Author" : podcast ? "Host" : "Network or director", input("creator")),
+    !podcast && field("Year", input("year", number)),
+    watch && field("Type", h("select", { name: "type" }, WATCH_TYPES.map((t) => option(t, t, item.type)))),
     field("Status", h("select", { name: "status" }, Object.entries(STATUSES[kind]).map(([k, v]) => option(k, v, item.status)))),
     field("Rating", h("select", { name: "rating" }, ["No rating", "1 of 5", "2 of 5", "3 of 5", "4 of 5", "5 of 5"].map((t, i) => option(String(i), t, String(Math.round(item.rating)))))),
+    books && field("Your copy", h("select", { name: "own" }, option("", "Don't own it", item.own), Object.entries(OWNING).map(([k, v]) => option(k, v, item.own))), "wide"),
     h("fieldset", { class: "wide" }, h("legend", {}, "Where you left off"),
-      !books && field("Season", input("season", number)),
+      watch && field("Season", input("season", number)),
       field(books ? "Page" : "Episode", input("at", number)),
-      field(books ? "Pages in your copy" : "Episodes in total", input("total", number)),
-      field("Exact spot", input("spot", { placeholder: books ? "chapter 12" : "41:20" }))),
+      !podcast && field(books ? "Pages in your copy" : "Episodes in total", input("total", number)),
+      field("Exact spot", input("spot", { placeholder: books ? "chapter 12" : podcast ? "episode title or 41:20" : "41:20" }))),
     h("fieldset", { class: "wide links" }, h("legend", {}, "Links"), linkRows,
       h("button", { type: "button", class: "quiet", onclick: () => addLink() }, "Add another link")),
-    field("What happened, so you remember later", h("textarea", { name: "notes", rows: "5", value: item.notes }), "wide"),
+    h("div", { class: "wide stack tight" }, field("Topics, separated by commas", topics),
+      h("div", { class: "tags" }, topicChoices.map((t) => h("button", { type: "button", onclick: () => {
+        const now = splitTags(topics.value);
+        topics.value = (now.includes(t) ? now.filter((x) => x !== t) : [...now, t]).join(", ");
+        form.dataset.dirty = "1";
+      } }, t)))),
+    field(podcast ? "What stuck with you" : "What happened, so you remember later", h("textarea", { name: "notes", rows: "5", value: item.notes }), "wide"),
     h("details", { class: "wide", open: Boolean(item.series) },
       h("summary", {}, "Series, dates and cover"),
       h("div", { class: "editor inner" },
@@ -79,8 +91,8 @@ export function openEditor(store, existing) {
         h("datalist", { id: "series-names" }, seriesNames.map((n) => h("option", { value: n }))))),
     status,
     h("div", { class: "row wide actions" },
-      h("button", { class: "primary" }, existing ? "Save" : books ? "Add book" : "Add to watchlist"),
-      existing && h("a", { class: "link", target: "_blank", rel: "noopener noreferrer",
+      h("button", { class: "primary" }, existing ? "Save" : books ? "Add book" : podcast ? "Add podcast" : "Add to watchlist"),
+      existing && !podcast && h("a", { class: "link", target: "_blank", rel: "noopener noreferrer",
         href: `https://www.google.com/search?${new URLSearchParams({ q: `${item.title} ${books ? item.creator : item.type} recap full plot spoilers` })}` }, "Find a recap"),
       existing && h("button", { type: "button", class: "quiet danger", onclick: () => {
         const copy = store.items.find((i) => i.id === item.id) || item;
@@ -93,6 +105,10 @@ export function openEditor(store, existing) {
     const f = form.elements;
     for (const k of ["title", "creator", "year", "type", "cover", "total"]) if (f[k]) f[k].value = hit[k] ?? "";
     form.dataset.dirty = "1";
+    if (hit.links?.length) {
+      linkRows.replaceChildren();
+      hit.links.forEach(addLink);
+    }
     results.replaceChildren();
     query.value = "";
     f.status.focus();
@@ -105,7 +121,7 @@ export function openEditor(store, existing) {
   };
 
   const results = h("div", { class: "results", "aria-live": "polite" });
-  const query = h("input", { type: "search", placeholder: books ? "Title or author" : "Show or film title", autocomplete: "off" });
+  const query = h("input", { type: "search", placeholder: books ? "Title or author" : podcast ? "Podcast name" : "Show or film title", autocomplete: "off" });
   let timer, latest = 0;
   query.addEventListener("input", () => {
     clearTimeout(timer);
@@ -127,7 +143,7 @@ export function openEditor(store, existing) {
     }, 400);
   });
 
-  const d = dialog(existing ? "Edit" : books ? "Add a book" : "Add something to watch",
+  const d = dialog(existing ? "Edit" : books ? "Add a book" : podcast ? "Add a podcast" : "Add something to watch",
     !existing && h("div", { class: "finder" }, h("label", {}, "Search to fill this in", query), results), form);
   if (!existing) query.focus();
 }

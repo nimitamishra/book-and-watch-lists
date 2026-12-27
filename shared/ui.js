@@ -31,7 +31,9 @@ export function ago(ms) {
 export function cover(item, size = "") {
   const box = h("span", { class: `cover ${size}`, "aria-hidden": "true" }, h("span", {}, item.title));
   if (item.cover) {
-    const img = h("img", { src: item.cover, alt: "", decoding: "async" });
+    // Open Library serves a sharper file for the biggest size.
+    const src = size !== "large" ? item.cover : item.cover.replace(/(covers\.openlibrary\.org\/.+)-M\.jpg$/, "$1-L.jpg");
+    const img = h("img", { src, alt: "", decoding: "async", loading: size === "large" ? "eager" : "lazy" });
     img.addEventListener("error", () => img.remove(), { once: true });
     box.append(img);
   }
@@ -80,6 +82,13 @@ export function syncButton(stores) {
   stores.forEach((s) => s.addEventListener("status", update));
   update();
   return button;
+}
+
+// Shown with empty lists: a new device looks empty until it's connected.
+export function connectHint(stores) {
+  if (getConfig()) return null;
+  return h("p", { class: "muted" }, "Already have lists saved? This device isn't connected to them yet. ",
+    h("button", { type: "button", onclick: () => openSync(stores) }, "Connect"));
 }
 
 function openSync(stores) {
@@ -162,7 +171,7 @@ function openSync(stores) {
 export function pageHeader(current, root, stores, action) {
   const link = (kind, href, label) => h("a", { href, "aria-current": current === kind && "page" }, label);
   return h("header", { class: "top shell" },
-    h("nav", { "aria-label": "Lists" }, link("home", root, "Home"), link("books", `${root}books/`, "Books"), link("watch", `${root}watch/`, "Watching")),
+    h("nav", { "aria-label": "Lists" }, link("home", root, "Home"), link("books", `${root}books/`, "Books"), link("watch", `${root}watch/`, "Watching"), link("podcasts", `${root}podcasts/`, "Podcasts"), link("favorites", `${root}favorites/`, "Favorites")),
     h("div", { class: "row" }, syncButton(stores), action));
 }
 
