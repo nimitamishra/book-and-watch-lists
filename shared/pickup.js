@@ -34,7 +34,7 @@ export function pickupRow(item, kind, store, open) {
     h("button", { type: "button", class: "cover-button", onclick: () => open(item), "aria-label": `Edit ${item.title}` }, cover(item, "large")),
     h("div", { class: "pickup-body" },
       h("h3", {}, h("button", { type: "button", class: "title-button", onclick: () => open(item) }, item.title)),
-      h("p", { class: "muted" }, [item.creator, item.status === "paused" ? `left off ${ago(item.updatedAt)}` : `updated ${ago(item.updatedAt)}`].filter(Boolean).join(" · ")),
+      h("p", { class: "muted" }, [item.creator, item.updatedAt > 1e12 && (item.status === "paused" ? `left off ${ago(item.updatedAt)}` : `updated ${ago(item.updatedAt)}`)].filter(Boolean).join(" · ")),
       pct !== null && !film && h("div", { class: "edge", vars: { "--p": pct }, role: "img", "aria-label": `${Math.round(pct * 100)}% through` }, h("i")),
       h("div", { class: "row spot-row" },
         !film && h("label", { class: "inline" }, unit, at, "of", total),
